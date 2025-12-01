@@ -1,0 +1,15 @@
+# JetBrains / IntelliJ
+.idea/
+
+# Node.js
+node_modules/
+
+# Java / Maven
+target/
+
+# OS
+.DS_Store
+
+# Next.js build 결과물 (혹시 로컬 빌드했다면)
+.next/
+dist/

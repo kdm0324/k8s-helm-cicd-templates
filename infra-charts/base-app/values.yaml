@@ -1,0 +1,85 @@
+# 기본 replica 수 (HPA 미사용 시)
+replicaCount: 1
+
+# 이미지 설정 (CI/CD에서 repository/tag 를 --set 으로 주입하는 것을 권장)
+image:
+  repository: ""
+  tag: "latest"
+  pullPolicy: IfNotPresent
+
+# 필요 시 ImagePullSecret 이름 리스트
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+# ServiceAccount 설정 (기본은 생성하지 않음)
+serviceAccount:
+  create: false
+  annotations: {}
+  name: ""
+
+# Pod 메타데이터
+podAnnotations: {}
+podLabels: {}
+
+# Pod / 컨테이너 보안 컨텍스트
+podSecurityContext: {}
+securityContext: {}
+
+# Service 설정
+service:
+  type: ClusterIP
+  port: 80        # 외부에서 접근할 포트
+  targetPort: 8080 # 컨테이너가 리스닝하는 포트 (Java: 8080, Next.js: 3000 등)
+
+# 리소스 요청/제한 (기본값, 서비스/환경에서 override 추천)
+resources:
+  requests:
+    cpu: "200m"
+    memory: "512Mi"
+  limits:
+    cpu: "500m"
+    memory: "1Gi"
+
+# HPA 설정 (enabled=true 시 templates/hpa.yaml 생성)
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 5
+  targetCPUUtilizationPercentage: 75
+
+# 애플리케이션 환경 (예: dev, stage, prod)
+# Spring Boot 인 경우 SPRING_PROFILES_ACTIVE 로 주입
+env: "default"
+
+# Secret/ConfigMap 을 envFrom 으로 통째로 주입
+envFromSecrets: []      # ex) ["my-app-secret"]
+envFromConfigMaps: []   # ex) ["my-app-config"]
+
+# HTTP Probe 설정 (기본값: Spring Boot actuator)
+livenessProbe:
+  path: /actuator/health/liveness
+  port: http
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 3
+  failureThreshold: 3
+  successThreshold: 1
+
+readinessProbe:
+  path: /actuator/health/readiness
+  port: http
+  initialDelaySeconds: 10
+  periodSeconds: 5
+  timeoutSeconds: 3
+  failureThreshold: 3
+  successThreshold: 1
+
+# 스케줄링 관련
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# 추가 볼륨/마운트 (필요 시 서비스 values 에서 정의)
+extraVolumes: []
+extraVolumeMounts: []
