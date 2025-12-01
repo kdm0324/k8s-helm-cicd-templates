@@ -1,0 +1,82 @@
+name: Deploy to Kubernetes with Helm (Reusable)
+
+on:
+  workflow_call:
+    inputs:
+      app-name:
+        required: true
+        type: string
+      namespace:
+        required: true
+        type: string
+      image-tag:
+        required: true
+        type: string
+      values-path:
+        required: true
+        type: string
+        description: 'Path to base values file in the application repo (e.g. ./values.yaml)'
+      environment:
+        required: true
+        type: string
+      chart-path:
+        required: false
+        type: string
+        default: './infra-charts/base-app'
+    secrets:
+      KUBE_CONFIG:
+        required: true
+      CONTAINER_REGISTRY:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Install helm
+        uses: azure/setup-helm@v4
+
+      - name: Configure kubeconfig
+        run: |
+          mkdir -p "$HOME/.kube"
+          echo "${{ secrets.KUBE_CONFIG }}" > "$HOME/.kube/config"
+          chmod 600 "$HOME/.kube/config"
+
+      - name: Helm Deploy
+        run: |
+          echo "Deploying ${{ inputs.app-name }} to namespace=${{ inputs.namespace }}, env=${{ inputs.environment }}"
+
+          BASE_VALUES_FILE="${{ inputs.chart-path }}/values.yaml"
+          APP_VALUES_FILE="${{ inputs.values-path }}"
+          ENV_VALUES_FILE="./values-${{ inputs.environment }}.yaml"
+
+          if [ ! -f "$BASE_VALUES_FILE" ]; then
+            echo "❌ Base values file not found: $BASE_VALUES_FILE"
+            exit 1
+          fi
+
+          ENV_VALUES_FLAG=""
+          if [ -f "$ENV_VALUES_FILE" ]; then
+            echo "Using environment override file: $ENV_VALUES_FILE"
+            ENV_VALUES_FLAG="-f $ENV_VALUES_FILE"
+          else
+            echo "⚠️ Environment values file not found: $ENV_VALUES_FILE (skipping)"
+          fi
+
+          helm upgrade --install "${{ inputs.app-name }}" "${{ inputs.chart-path }}" \
+            -n "${{ inputs.namespace }}" \
+            -f "$BASE_VALUES_FILE" \
+            -f "$APP_VALUES_FILE" \
+            $ENV_VALUES_FLAG \
+            --set image.repository="${{ secrets.CONTAINER_REGISTRY }}/${{ inputs.app-name }}" \
+            --set image.tag="${{ inputs.image-tag }}"

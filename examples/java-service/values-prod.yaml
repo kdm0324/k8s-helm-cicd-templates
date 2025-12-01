@@ -1,0 +1,17 @@
+env: "prod"
+
+replicaCount: 2
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+
+resources:
+  requests:
+    cpu: "400m"
+    memory: "1Gi"
+  limits:
+    cpu: "1"
+    memory: "2Gi"

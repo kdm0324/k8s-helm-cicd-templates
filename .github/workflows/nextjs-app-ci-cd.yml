@@ -1,0 +1,52 @@
+name: CI/CD (Next.js app + Helm)
+
+on:
+  push:
+    branches: [ prod, stage, dev ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      app-name: app-${{ steps.repo-name.outputs.name }}
+    steps:
+      - id: repo-name
+        run: echo "name=$(echo '${{ github.repository }}' | awk -F/ '{print $2}')" >> "$GITHUB_OUTPUT"
+
+  build-and-push:
+    needs: prepare
+    uses: ./.github/workflows/reusable-build-and-push-image.yml
+    with:
+      app-name: ${{ needs.prepare.outputs.app-name }}
+      context: '.'
+      dockerfile-path: './Dockerfile'
+      environment: ${{ github.ref == 'refs/heads/dev' && 'dev'
+        || github.ref == 'refs/heads/stage' && 'stage'
+        || github.ref == 'refs/heads/prod' && 'prod'
+        || 'default' }}
+    secrets:
+      CONTAINER_REGISTRY: ${{ secrets.CONTAINER_REGISTRY }}
+      CONTAINER_REGISTRY_USERNAME: ${{ secrets.CONTAINER_REGISTRY_USERNAME }}
+      CONTAINER_REGISTRY_PASSWORD: ${{ secrets.CONTAINER_REGISTRY_PASSWORD }}
+
+  deploy:
+    needs: [ prepare, build-and-push ]
+    uses: ./.github/workflows/reusable-deploy-to-k8s-helm.yml
+    with:
+      app-name: ${{ needs.prepare.outputs.app-name }}
+      namespace: ${{ github.ref == 'refs/heads/dev' && 'app-dev'
+        || github.ref == 'refs/heads/stage' && 'app-stage'
+        || github.ref == 'refs/heads/prod' && 'app-prod' }}
+      image-tag: ${{ needs.build-and-push.outputs.image-tag }}
+      values-path: './values.yaml'
+      environment: ${{ github.ref == 'refs/heads/dev' && 'dev'
+        || github.ref == 'refs/heads/stage' && 'stage'
+        || github.ref == 'refs/heads/prod' && 'prod'
+        || 'default' }}
+    secrets:
+      KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+      CONTAINER_REGISTRY: ${{ secrets.CONTAINER_REGISTRY }}

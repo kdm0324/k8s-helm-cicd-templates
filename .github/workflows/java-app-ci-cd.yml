@@ -1,0 +1,101 @@
+name: CI/CD (Java app + Helm)
+
+on:
+  push:
+    branches: [ prod, stage, dev ]
+  workflow_dispatch:
+    inputs:
+      run_sonar:
+        description: 'Run SonarQube analysis'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      app-name: app-${{ steps.repo-name.outputs.name }}
+    steps:
+      - id: repo-name
+        run: echo "name=$(echo '${{ github.repository }}' | awk -F/ '{print $2}')" >> "$GITHUB_OUTPUT"
+
+  sonarqube:
+    needs: prepare
+    if: |
+      github.event_name == 'workflow_dispatch' && github.event.inputs.run_sonar == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      - name: Cache Maven repository
+        uses: actions/cache@v3
+        with:
+          path: ~/.m2
+          key: ${{ runner.os }}-m2-${{ hashFiles('pom.xml') }}
+          restore-keys: |
+            ${{ runner.os }}-m2-
+
+      - name: Make mvnw executable (if exists)
+        run: chmod +x ./mvnw || true
+
+      - name: SonarQube analysis
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          REPO_NAME=$(echo '${{ github.repository }}' | awk -F/ '{print $2}')
+          MVN_CMD="./mvnw"
+          if [ ! -x "$MVN_CMD" ]; then
+            MVN_CMD="mvn"
+          fi
+          $MVN_CMD clean compile -DskipTests \
+            org.sonarsource.scanner.maven:sonar-maven-plugin:5.2.0.4988:sonar \
+            -Dsonar.projectKey=${{ github.repository_owner }}-${REPO_NAME} \
+            -Dsonar.host.url=${{ secrets.SONAR_HOST_URL }}
+
+  build-and-push:
+    needs: prepare
+    uses: ./.github/workflows/reusable-build-and-push-image.yml
+    with:
+      app-name: ${{ needs.prepare.outputs.app-name }}
+      context: '.'
+      dockerfile-path: './Dockerfile'
+      environment: ${{ github.ref == 'refs/heads/dev' && 'dev'
+        || github.ref == 'refs/heads/stage' && 'stage'
+        || github.ref == 'refs/heads/prod' && 'prod'
+        || 'default' }}
+    secrets:
+      CONTAINER_REGISTRY: ${{ secrets.CONTAINER_REGISTRY }}
+      CONTAINER_REGISTRY_USERNAME: ${{ secrets.CONTAINER_REGISTRY_USERNAME }}
+      CONTAINER_REGISTRY_PASSWORD: ${{ secrets.CONTAINER_REGISTRY_PASSWORD }}
+
+  deploy:
+    needs: [ prepare, build-and-push ]
+    uses: ./.github/workflows/reusable-deploy-to-k8s-helm.yml
+    with:
+      app-name: ${{ needs.prepare.outputs.app-name }}
+      namespace: ${{ github.ref == 'refs/heads/dev' && 'app-dev'
+        || github.ref == 'refs/heads/stage' && 'app-stage'
+        || github.ref == 'refs/heads/prod' && 'app-prod' }}
+      image-tag: ${{ needs.build-and-push.outputs.image-tag }}
+      values-path: './values.yaml'
+      environment: ${{ github.ref == 'refs/heads/dev' && 'dev'
+        || github.ref == 'refs/heads/stage' && 'stage'
+        || github.ref == 'refs/heads/prod' && 'prod'
+        || 'default' }}
+    secrets:
+      KUBE_CONFIG: ${{ secrets.KUBE_CONFIG }}
+      CONTAINER_REGISTRY: ${{ secrets.CONTAINER_REGISTRY }}

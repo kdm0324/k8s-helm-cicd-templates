@@ -1,0 +1,8 @@
+apiVersion: v2
+name: base-app
+description: >
+  Generic Helm chart for containerized applications (backend/frontend) with
+  common Deployment, Service, and optional HPA configuration.
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
